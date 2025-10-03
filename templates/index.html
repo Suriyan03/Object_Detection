@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YOLOv5 Object Detection</title>
+    <style>
+        /* Base Styling */
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 1000px; margin: 0 auto; padding: 20px; background-color: #f4f7f9; }
+        h1 { color: #333; border-bottom: 2px solid #007bff; padding-bottom: 10px; text-align: center; }
+        h2 { color: #555; margin-top: 20px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+        
+        /* Input Mode Switch */
+        #inputModeSwitch { margin-bottom: 20px; display: flex; justify-content: center; }
+        .mode-button { padding: 10px 20px; border: 1px solid #007bff; background-color: white; color: #007bff; cursor: pointer; transition: background-color 0.3s; }
+        .mode-button.active { background-color: #007bff; color: white; }
+        .mode-button:first-child { border-radius: 5px 0 0 5px; }
+        .mode-button:last-child { border-radius: 0 5px 5px 0; }
+        
+        /* Upload Section Styles */
+        #uploadForm, #cameraForm { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1); margin-bottom: 30px; }
+        #imageFile { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        .action-button { padding: 10px 20px; background-color: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; transition: background-color 0.3s; margin-left: 10px; }
+        .action-button:hover { background-color: #0056b3; }
+        .action-button:disabled { background-color: #ccc; cursor: not-allowed; }
+
+        /* Camera Styles */
+        #video-container { display: flex; justify-content: center; margin-bottom: 15px; }
+        #videoElement { max-width: 100%; height: auto; border: 1px solid #ccc; border-radius: 5px; background: #333; }
+        
+        /* Image Previews and Results */
+        #image-previews { display: flex; gap: 20px; margin-top: 15px; }
+        #image-previews > div { flex: 1; text-align: center; }
+        .image-preview-box { border: 2px dashed #ccc; padding: 10px; min-height: 200px; display: flex; align-items: center; justify-content: center; background-color: #fafafa; border-radius: 5px; }
+        .image-preview-box img, .image-preview-box video { max-width: 100%; max-height: 400px; display: block; border-radius: 4px; }
+        
+        /* Results and Table */
+        #results-container { margin-top: 30px; border-top: 2px solid #ccc; padding-top: 20px; }
+        .detection-table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        .detection-table th, .detection-table td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+        .detection-table th { background-color: #e9ecef; color: #333; }
+        .pdf-link { display: inline-block; margin-top: 15px; padding: 10px 20px; background-color: #28a745; color: white; text-decoration: none; border-radius: 5px; transition: background-color 0.3s; }
+        .pdf-link:hover { background-color: #1e7e34; }
+        
+        #loading { color: #007bff; font-weight: bold; margin-top: 10px; }
+        #error-message { color: red; font-weight: bold; margin-top: 10px; }
+
+        /* Hide the hidden canvas used for camera snapshot */
+        #cameraCanvas { display: none; }
+        
+    </style>
+</head>
+<body>
+    <h1>Object Detection System</h1>
+    
+    <!-- Input Mode Switch -->
+    <div id="inputModeSwitch">
+        <button id="modeFile" class="mode-button active">Upload File</button>
+        <button id="modeCamera" class="mode-button">Capture from Camera</button>
+    </div>
+
+    <!-- 1. File Upload Interface -->
+    <div id="fileInterface">
+        <form id="uploadForm">
+            <label for="imageFile">Select Image:</label>
+            <input type="file" id="imageFile" name="file" accept="image/*" required>
+            <button type="submit" id="detectButtonFile" class="action-button">Detect Objects</button>
+        </form>
+    </div>
+
+    <!-- 2. Camera Capture Interface -->
+    <div id="cameraInterface" style="display: none;">
+        <div id="video-container">
+            <video id="videoElement" autoplay></video>
+        </div>
+        <div style="text-align: center;">
+            <button id="startCameraButton" class="action-button">Start Camera</button>
+            <button id="captureButton" class="action-button" disabled>Capture Snapshot</button>
+            <button type="submit" id="detectButtonCamera" class="action-button" disabled>Detect Captured Image</button>
+        </div>
+        <canvas id="cameraCanvas"></canvas>
+    </div>
+    
+    <div id="loading" style="display: none;">Processing... Please wait.</div>
+    <div id="error-message" style="display: none;"></div>
+
+    <div id="image-previews">
+        <div>
+            <h3>Input Image</h3>
+            <div class="image-preview-box">
+                <img id="originalPreview" src="" alt="Original Image Preview" style="display: none;">
+                <p id="originalPlaceholder">Image will appear here</p>
+            </div>
+        </div>
+        <div>
+            <h3>Detection Output</h3>
+            <div class="image-preview-box">
+                <img id="resultImage" src="" alt="Annotated Image" style="display: none;">
+                <p id="resultPlaceholder">Results will appear here</p>
+            </div>
+        </div>
+    </div>
+    
+    <div id="results-container" style="display: none;">
+        <h2>Analysis Report</h2>
+        
+        <a id="pdfDownloadLink" class="pdf-link" href="#" target="_blank" style="display: none;">
+            Download PDF Report 📄
+        </a>
+        
+        <h3>Detailed Detections: <span id="detectionCount">0</span> objects found</h3>
+        <table id="detectionsTable" class="detection-table">
+            <thead>
+                <tr>
+                    <th>Object Name</th>
+                    <th>Confidence (%)</th>
+                    <th>Xmin</th>
+                    <th>Ymin</th>
+                    <th>Xmax</th>
+                    <th>Ymax</th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- Detections go here -->
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        const uploadForm = document.getElementById('uploadForm');
+        const imageFile = document.getElementById('imageFile');
+        const originalPreview = document.getElementById('originalPreview');
+        const originalPlaceholder = document.getElementById('originalPlaceholder');
+        const resultImage = document.getElementById('resultImage');
+        const resultPlaceholder = document.getElementById('resultPlaceholder');
+        const resultsContainer = document.getElementById('results-container');
+        const tableBody = document.querySelector('#detectionsTable tbody');
+        const loading = document.getElementById('loading');
+        const errorMessage = document.getElementById('error-message');
+        const pdfLink = document.getElementById('pdfDownloadLink');
+        const detectionCount = document.getElementById('detectionCount');
+        
+        // Camera elements
+        const modeFileButton = document.getElementById('modeFile');
+        const modeCameraButton = document.getElementById('modeCamera');
+        const fileInterface = document.getElementById('fileInterface');
+        const cameraInterface = document.getElementById('cameraInterface');
+        const videoElement = document.getElementById('videoElement');
+        const startCameraButton = document.getElementById('startCameraButton');
+        const captureButton = document.getElementById('captureButton');
+        const detectButtonCamera = document.getElementById('detectButtonCamera');
+        const cameraCanvas = document.getElementById('cameraCanvas');
+        let currentStream = null;
+        let capturedBlob = null; // Store the captured image data
+
+        // --- Mode Switching Logic ---
+        function setMode(mode) {
+            modeFileButton.classList.remove('active');
+            modeCameraButton.classList.remove('active');
+            fileInterface.style.display = 'none';
+            cameraInterface.style.display = 'none';
+            
+            // Stop camera stream if switching away from camera mode
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+                currentStream = null;
+                videoElement.srcObject = null;
+                startCameraButton.textContent = 'Start Camera';
+                captureButton.disabled = true;
+                detectButtonCamera.disabled = true;
+            }
+
+            if (mode === 'file') {
+                modeFileButton.classList.add('active');
+                fileInterface.style.display = 'block';
+            } else if (mode === 'camera') {
+                modeCameraButton.classList.add('active');
+                cameraInterface.style.display = 'block';
+            }
+        }
+
+        modeFileButton.addEventListener('click', () => setMode('file'));
+        modeCameraButton.addEventListener('click', () => setMode('camera'));
+
+        // --- Camera Control Logic ---
+        startCameraButton.addEventListener('click', async () => {
+            if (currentStream) {
+                // Stop the stream
+                setMode('file'); // Switching to file mode stops it naturally
+                setMode('camera'); // Switch back to camera mode to reset the interface
+                return;
+            }
+            
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                currentStream = stream;
+                videoElement.srcObject = stream;
+                startCameraButton.textContent = 'Stop Camera';
+                captureButton.disabled = false;
+                
+                // Show video and hide placeholder
+                originalPreview.style.display = 'none';
+                originalPlaceholder.textContent = 'Live Camera Feed';
+                
+            } catch (err) {
+                console.error("Error accessing camera: ", err);
+                errorMessage.textContent = 'Error: Could not access the webcam. Please check permissions.';
+                errorMessage.style.display = 'block';
+            }
+        });
+
+        captureButton.addEventListener('click', () => {
+            if (!currentStream) return;
+
+            // 1. Draw the current video frame onto the canvas
+            cameraCanvas.width = videoElement.videoWidth;
+            cameraCanvas.height = videoElement.videoHeight;
+            const ctx = cameraCanvas.getContext('2d');
+            ctx.drawImage(videoElement, 0, 0, cameraCanvas.width, cameraCanvas.height);
+            
+            // 2. Convert canvas image to a Blob/File
+            cameraCanvas.toBlob(function(blob) {
+                capturedBlob = blob;
+                
+                // 3. Display the captured image in the preview box
+                originalPreview.src = URL.createObjectURL(blob);
+                originalPreview.style.display = 'block';
+                originalPlaceholder.style.display = 'none';
+                
+                // 4. Enable detection button
+                detectButtonCamera.disabled = false;
+                
+                // Optional: Stop stream after capture
+                // currentStream.getTracks().forEach(track => track.stop());
+                // currentStream = null;
+                // videoElement.srcObject = null;
+                // startCameraButton.textContent = 'Start Camera';
+                
+            }, 'image/jpeg', 0.95); // JPEG format with 95% quality
+        });
+
+        // --- Generic Submission Handler ---
+        async function submitDetection(dataToSend) {
+            loading.style.display = 'block';
+            errorMessage.style.display = 'none';
+            resultsContainer.style.display = 'none';
+            tableBody.innerHTML = '';
+            pdfLink.style.display = 'none';
+            resultImage.style.display = 'none';
+            resultPlaceholder.style.display = 'block';
+            detectionCount.textContent = '0';
+            
+            try {
+                const response = await fetch('/detect', {
+                    method: 'POST',
+                    body: dataToSend // This is either FormData (for file) or Blob (for camera)
+                });
+                
+                loading.style.display = 'none';
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    
+                    // --- Display Annotated Image ---
+                    resultImage.src = 'data:image/jpeg;base64,' + data.image_data;
+                    resultImage.style.display = 'block';
+                    resultPlaceholder.style.display = 'none';
+                    
+                    // --- Populate Detections Table ---
+                    data.detections.forEach(det => {
+                        const row = tableBody.insertRow();
+                        const confidencePercent = (det.confidence * 100).toFixed(2) + '%';
+                        
+                        row.insertCell().textContent = det.name;
+                        row.insertCell().textContent = confidencePercent;
+                        row.insertCell().textContent = det.xmin.toFixed(0);
+                        row.insertCell().textContent = det.ymin.toFixed(0);
+                        row.insertCell().textContent = det.xmax.toFixed(0);
+                        row.insertCell().textContent = det.ymax.toFixed(0);
+                    });
+                    
+                    // --- Update Summary ---
+                    detectionCount.textContent = data.detections.length;
+
+                    // --- Set PDF Download Link ---
+                    if (data.pdf_url) {
+                        pdfLink.href = data.pdf_url;
+                        pdfLink.style.display = 'inline-block';
+                    }
+
+                    resultsContainer.style.display = 'block';
+                } else {
+                    const errorText = await response.text();
+                    errorMessage.textContent = 'Error: ' + errorText;
+                    errorMessage.style.display = 'block';
+                }
+            } catch (error) {
+                loading.style.display = 'none';
+                errorMessage.textContent = 'Network Error: Could not connect to the detection server.';
+                errorMessage.style.display = 'block';
+                console.error('Error during request:', error);
+            }
+        }
+
+        // --- Event Listeners for Submissions ---
+
+        // 1. File Upload Submission
+        uploadForm.addEventListener('submit', function(event) {
+            event.preventDefault();
+            if (!imageFile.files[0]) return;
+            const formData = new FormData(uploadForm);
+            submitDetection(formData);
+        });
+        
+        // 2. Camera Capture Submission
+        detectButtonCamera.addEventListener('click', function() {
+            if (!capturedBlob) {
+                errorMessage.textContent = 'Please capture a snapshot first.';
+                errorMessage.style.display = 'block';
+                return;
+            }
+            // Need to wrap the blob in FormData to send it as a file named 'file'
+            const formData = new FormData();
+            formData.append('file', capturedBlob, 'snapshot.jpg');
+            submitDetection(formData);
+        });
+
+        // --- Initial Setup ---
+        // Feature 1: Image Preview before file upload
+        imageFile.addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    originalPreview.src = e.target.result;
+                    originalPreview.style.display = 'block';
+                    originalPlaceholder.style.display = 'none';
+                };
+                reader.readAsDataURL(file);
+            } else {
+                originalPreview.style.display = 'none';
+                originalPlaceholder.style.display = 'block';
+            }
+        });
+    </script>
+</body>
+</html>
