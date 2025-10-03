@@ -1,5 +1,5 @@
 ========================================
-PROJECT TITLE: [INSERT YOUR PROJECT NAME HERE]
+PROJECT TITLE: OBJECT DETECTION
 ========================================
 
 This project is a [Briefly describe what the project is, e.g., "Python web application" or "Image processing tool"] built primarily with Flask, PyTorch, and OpenCV.
